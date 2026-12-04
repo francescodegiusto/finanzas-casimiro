@@ -18,14 +18,16 @@
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
 <style>
 /* Finanzas Casimiro. Libreta de caja de un local familiar: clara, ordenada, sin adornos.
-   IDEA las pestañas de una libreta: una para el local y una para cada una.
+   IDEA las pestañas de una libreta: una para el local, una para cada una y otra para la casa que están haciendo.
    PICTURE el gráfico de meses (entró / salió / quedó), con la carga por voz justo arriba.
    COLOUR blanco, tinta cálida, ladrillo para detalles y gastos, azul acero para ingresos.
    TYPE Archivo ancho (125%) para títulos y cifras, Archivo normal para el texto.
    LAYOUT pestañas arriba; carga; mes + cifras + gráfico; tarjetas en 2 columnas; movimientos. En celular, todo en una columna. */
-:root{color-scheme:light;--bg:#ffffff;--ink:#1f1a18;--mut:#625a55;--soft:#fbf3ef;--line:#ebdcd5;--grid:#efe7e3;--brick:#b4513a;--bink:#8a3a26;--btint:#f6e4dc;--in:#1f6fa3;--out:#b4513a;--warn:#fff4d6;--field:#9e8b83}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#161211;--ink:#f3ece8;--mut:#b9aca6;--soft:#221a18;--line:#3a2d29;--grid:#2c2321;--brick:#d4705a;--bink:#ef9c86;--btint:#3a241e;--in:#4a92cf;--out:#d4705a;--warn:#3a3116;--field:#7d6a63}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#161211;--ink:#f3ece8;--mut:#b9aca6;--soft:#221a18;--line:#3a2d29;--grid:#2c2321;--brick:#d4705a;--bink:#ef9c86;--btint:#3a241e;--in:#4a92cf;--out:#d4705a;--warn:#3a3116;--field:#7d6a63}
+:root{color-scheme:light;--bg:#ffffff;--ink:#1f1a18;--mut:#625a55;--soft:#fbf3ef;--line:#ebdcd5;--grid:#efe7e3;--brick:#b4513a;--bink:#8a3a26;--btint:#f6e4dc;--in:#1f6fa3;--out:#b4513a;--warn:#fff4d6;--field:#9e8b83;
+ /* categorías: orden fijo, validado para daltonismo entre vecinos */
+ --c1:#b4513a;--c2:#2f7fb8;--c3:#c99017;--c4:#1c9a86;--c5:#9a4fae;--c6:#6e9420;--c7:#e0779a;--c8:#5b63cc;--c0:#a59d98}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#161211;--ink:#f3ece8;--mut:#b9aca6;--soft:#221a18;--line:#3a2d29;--grid:#2c2321;--brick:#d4705a;--bink:#ef9c86;--btint:#3a241e;--in:#4a92cf;--out:#d4705a;--warn:#3a3116;--field:#7d6a63;--c1:#d4705a;--c2:#4a92cf;--c3:#b88a22;--c4:#2aa893;--c5:#b06cc3;--c6:#76992f;--c7:#cf6a8c;--c8:#7d84e0;--c0:#6f6661}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#161211;--ink:#f3ece8;--mut:#b9aca6;--soft:#221a18;--line:#3a2d29;--grid:#2c2321;--brick:#d4705a;--bink:#ef9c86;--btint:#3a241e;--in:#4a92cf;--out:#d4705a;--warn:#3a3116;--field:#7d6a63;--c1:#d4705a;--c2:#4a92cf;--c3:#b88a22;--c4:#2aa893;--c5:#b06cc3;--c6:#76992f;--c7:#cf6a8c;--c8:#7d84e0;--c0:#6f6661}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3{font-stretch:125%;line-height:1.08;letter-spacing:-.02em;margin:0;text-wrap:balance}
@@ -91,7 +93,8 @@ details{margin-top:8px;max-width:100%;overflow:hidden}.scroll{max-width:100%}sum
 .chips button{font:inherit;font-size:14px;min-height:40px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
 .chips button[aria-pressed=true]{background:var(--btint);border-color:var(--brick);color:var(--bink);font-weight:600}
 .mov td{font-size:15px}.note{display:block;font-size:12px;color:var(--mut)}tr.miss td{background:var(--warn)}
-.tag{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--btint);color:var(--bink);white-space:nowrap}
+.tag{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--soft);border:1px solid var(--line);color:var(--ink);white-space:nowrap}
+.tag .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:0}
 .rowact{white-space:nowrap;text-align:right}
 .tools{background:var(--soft)}.tgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:12px}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;display:flex;gap:14px;align-items:center;z-index:5;max-width:92vw}
@@ -100,10 +103,30 @@ details{margin-top:8px;max-width:100%;overflow:hidden}.scroll{max-width:100%}sum
 .scroll{overflow-x:auto}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media(max-width:860px){.kpi .l{min-height:2.7em}.grid,.tgrid{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi:nth-child(3){border-left:0;padding-left:0}.kpi:nth-child(n+3){border-top:1px solid var(--grid)}}
 @media(max-width:600px){.egrid{gap:12px}.mic{width:60px}.miclab{display:none}
- .tabs{width:100%}.tabs button{flex:1;padding:10px 6px}table{font-size:13px}
+ .tabs{width:100%;gap:3px}.tabs button{flex:1;padding:10px 2px;font-size:15px;font-stretch:100%}table{font-size:13px}
  .stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;text-align:start}
  .stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mut)}.stack td:empty{display:none}
  .rev thead{display:none}.rev tr{display:block;border-bottom:1px solid var(--line);padding:8px 0}.rev td{display:block;border:0}}
+
+/* torta por categoría */
+.cathead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-bottom:16px}
+.catgrid{position:relative;display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:center}
+.donut{position:relative;width:100%;max-width:300px;aspect-ratio:1;margin:0 auto}
+.donut svg{display:block;width:100%;height:100%;overflow:visible}
+.donut [data-cat]{cursor:pointer;transition:opacity .15s}.donut .dim{opacity:.25}
+.dc{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none;padding:22%}
+.dc .v{font-stretch:112%;font-weight:700;font-size:clamp(20px,2.6vw,26px);line-height:1.15}.dc .l{font-size:13px;color:var(--mut);line-height:1.3}
+.catlist{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
+.catlist button{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) 5.5em 8.5em;gap:12px;align-items:center;padding:10px 6px;min-height:46px;border:0;border-bottom:1px solid var(--grid);background:none;font:inherit;font-size:15px;color:var(--ink);text-align:left;cursor:pointer}
+.catlist button.hl{background:var(--soft)}.catlist button[aria-pressed=true]{background:var(--btint);font-weight:600}
+.catlist .key{width:14px;height:14px;margin:0;border-radius:4px}.catlist .cp{color:var(--mut);text-align:right;font-variant-numeric:tabular-nums}
+.catlist .cv{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.catlist .empty{border-bottom:1px solid var(--grid)}
+.ctip{max-width:270px}.ctip div span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ctip .tt{margin:8px 0 2px;padding-top:6px;border-top:1px solid var(--grid);font-size:12px;color:var(--mut)}.ctip .th{margin:6px 0 0;font-size:12px;color:var(--mut)}
+.chips .catchip{border-color:var(--ink)}
+.grid>.card:last-child:nth-child(odd){grid-column:1/-1}
+@media(prefers-reduced-motion:reduce){.donut [data-cat]{transition:none}}
+@media(max-width:700px){.catgrid{grid-template-columns:minmax(0,1fr)}.donut{max-width:250px}.catlist button{grid-template-columns:auto minmax(0,1fr) 4.2em 7.6em;gap:8px;font-size:14px}}
 
 .brandrow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:10px}.brandrow .brand{margin:0}
 .me{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--mut)}
@@ -135,6 +158,7 @@ details{margin-top:8px;max-width:100%;overflow:hidden}.scroll{max-width:100%}sum
       <button role="tab" id="t-n" data-b="n" aria-selected="true" aria-controls="main">Casimiro</button>
       <button role="tab" id="t-f" data-b="f" aria-selected="false" aria-controls="main" tabindex="-1">Franche</button>
       <button role="tab" id="t-p" data-b="p" aria-selected="false" aria-controls="main" tabindex="-1">Patri</button>
+      <button role="tab" id="t-i" data-b="i" aria-selected="false" aria-controls="main" tabindex="-1">Inversión</button>
     </div>
   </div>
 </div></header>
@@ -152,7 +176,7 @@ details{margin-top:8px;max-width:100%;overflow:hidden}.scroll{max-width:100%}sum
   </div>
   <div class="review" id="review" hidden>
     <h3>Revisá antes de guardar</h3>
-    <div class="scroll"><table class="rev"><thead><tr><th>Fecha</th><th>Dónde va</th><th>Detalle</th><th>Rubro</th><th class="num">Monto</th><th>Pago</th><th><span class="sr">Quitar</span></th></tr></thead><tbody id="revrows"></tbody></table></div>
+    <div class="scroll"><table class="rev"><thead><tr><th>Fecha</th><th>Dónde va</th><th>Detalle</th><th>Categoría</th><th class="num">Pesos</th><th class="num">Dólares</th><th>Pago</th><th><span class="sr">Quitar</span></th></tr></thead><tbody id="revrows"></tbody></table></div>
     <div class="actions"><button class="btn pri" id="save">Guardar</button><button class="btn" id="addrow">Otra fila</button><button class="btn" id="cancel">Descartar</button><span class="status" id="savemsg" role="status"></span></div>
   </div>
 </div></section>
@@ -163,6 +187,16 @@ details{margin-top:8px;max-width:100%;overflow:hidden}.scroll{max-width:100%}sum
   <div class="legend" id="legend"></div>
   <div class="fig" id="fig"><svg id="chart" role="group" aria-label="Meses: tocá uno para verlo"></svg><div class="tip" id="tip" hidden></div></div>
   <details><summary>Ver los números de cada mes</summary><div class="scroll"><table class="mini" id="mtable"></table></div></details>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="cathead"><h2 id="cattitle">¿En qué se gastó?</h2>
+    <div class="seg" id="catper" role="group" aria-label="Período del gráfico"><button data-p="mes" aria-pressed="true">Este mes</button><button data-p="12" aria-pressed="false">12 meses</button><button data-p="todo" aria-pressed="false">Desde el inicio</button></div></div>
+  <div class="catgrid" id="catgrid">
+    <div class="donut"><svg id="donut" viewBox="0 0 240 240" aria-hidden="true"></svg><div class="dc" id="dcenter"></div></div>
+    <div><ul class="catlist" id="catlist" aria-label="Gastos por categoría"></ul><p class="status" id="catnote"></p></div>
+    <div class="tip ctip" id="dtip" hidden></div>
+  </div>
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap grid" id="cards"></div></section>
@@ -178,7 +212,7 @@ details{margin-top:8px;max-width:100%;overflow:hidden}.scroll{max-width:100%}sum
   <div class="tgrid">
     <div><h3>Reporte de ventas del sistema</h3><p class="status">Subí el Excel que baja el sistema de stock. Se toma la fecha, el total y la forma de pago de cada venta. Las ventas que ya estaban no se repiten.</p>
       <div class="actions"><label class="sr" for="rep">Archivo del reporte</label><input type="file" id="rep" accept=".xlsx,.xls,.csv" style="max-width:340px"><button class="btn pri" id="repgo" hidden>Importar ventas</button></div><p class="status" id="repmsg" role="status"></p></div>
-    <div><h3>Bajar todo</h3><p class="status">Un archivo CSV con todos los movimientos de las tres libretas, para abrir en Excel o Google Sheets.</p><div class="actions"><button class="btn" id="csv">Descargar CSV</button><span class="status" id="csvmsg" role="status"></span></div></div>
+    <div><h3>Bajar todo</h3><p class="status">Un archivo CSV con todos los movimientos de las cuatro libretas, para abrir en Excel o Google Sheets.</p><div class="actions"><button class="btn" id="csv">Descargar CSV</button><span class="status" id="csvmsg" role="status"></span></div></div>
   </div>
 </div></section>
 </main>
