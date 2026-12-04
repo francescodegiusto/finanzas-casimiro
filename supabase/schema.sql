@@ -29,14 +29,15 @@ $$;
 revoke all on function public.es_miembro() from public, anon;
 grant execute on function public.es_miembro() to authenticated;
 
--- 2. Movimientos de las tres libretas ----------------------------------------
+-- 2. Movimientos de las cuatro libretas ----------------------------------------
 create table if not exists public.movimientos (
   id          text primary key,
   fecha       date not null,
-  libro       text not null check (libro in ('n', 'f', 'p')),   -- n = Casimiro
+  libro       text not null check (libro in ('n', 'f', 'p', 'i')),   -- n = Casimiro, i = Inversión (la casa)
   tipo        text not null check (tipo in ('venta','alquiler','fijo','variable','cheque',
-                                            'sueldo','gasto','ahorro','puse','devolvio')),
-  monto       numeric(14, 2),
+                                            'sueldo','gasto','ahorro','puse','devolvio','casa','dolares')),
+  monto       numeric(14, 2),                                       -- en pesos
+  usd         numeric(14, 2),                                       -- en dólares (compras de dólares, ahorros, gastos de la casa)
   detalle     text not null default '',
   pago        text not null default '',
   rubro       text not null default '',
@@ -47,6 +48,14 @@ create table if not exists public.movimientos (
   actualizado timestamptz not null default now()
 );
 create index if not exists movimientos_fecha_idx on public.movimientos (fecha);
+
+-- Para una base creada antes de la pestaña Inversión (diciembre 2026)
+alter table public.movimientos add column if not exists usd numeric(14, 2);
+alter table public.movimientos drop constraint if exists movimientos_libro_check;
+alter table public.movimientos add constraint movimientos_libro_check check (libro in ('n','f','p','i'));
+alter table public.movimientos drop constraint if exists movimientos_tipo_check;
+alter table public.movimientos add constraint movimientos_tipo_check check (tipo in
+  ('venta','alquiler','fijo','variable','cheque','sueldo','gasto','ahorro','puse','devolvio','casa','dolares'));
 
 alter table public.movimientos enable row level security;
 
