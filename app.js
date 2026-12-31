@@ -670,7 +670,7 @@ function renderCaja() {
     return `<article class="cj-card" style="--c:${CCOL[b]}"><div class="nm">${sw(b)}${BOOK[b]}</div><div class="lv ${neg ? 'neg' : ''}">${S.any ? esc(money(r.libre)) : '—'}</div>
       <div class="ll">${!S.any ? 'falta cargar los saldos' : neg ? 'faltan para cubrir lo que hay que pagar' : b === 'p' ? 'libre para el día a día' : 'libre'}</div>
       <dl><dt>Tiene</dt><dd>${S.any ? esc(money(r.tiene)) : 'Sin cargar'}</dd><dt>Le va a entrar</dt><dd class="in">+ ${esc(money(r.entra))}</dd><dt>Tiene que pagar</dt><dd>− ${esc(money(r.sale))}</dd></dl></article>`; }).join('');
-  renderTodo(S, items); renderCuentas(S); renderCajaChart(R, items); renderCajaLists(S, items); renderCierre();
+  renderTodo(S, items); renderCuentas(S); renderCajaChart(R, items, S.any); renderCajaLists(S, items); renderCierre();
   if (!$('#cjprog').contains(document.activeElement)) renderProgEditor();
   if (!$('#cjcta').contains(document.activeElement)) renderCtaEditor();
 }
@@ -707,14 +707,23 @@ function renderSaldoForm() {
       return `<td><label class="sr" for="${id}">${esc(c.nombre)}, ${BOOK[b]}</label><input id="${id}" data-sc="${esc(c.id)}" data-sb="${b}" inputmode="decimal" placeholder="$ 0" value="${s ? esc(String(s.m)) : ''}"></td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
     <div class="actions"><label for="cjsf" class="status">Fecha</label><input type="date" id="cjsf" value="${today()}" style="width:auto"><button class="btn pri" type="submit">Guardar saldos</button><button class="btn" type="button" data-cj="cerrar">Cancelar</button><span class="status" id="cjsmsg" role="status"></span></div>`;
 }
-function renderCajaChart(R, items) {
+function renderCajaChart(R, items, any) {
   const hoy = today(), to = horizonte(), n = dDiff(to, hoy) + 1, ser = {};
+  const narrow = ($('#cjchart').clientWidth || 1000) < 600; cjNarrow = narrow;
+  $('#cjcharth').textContent = `Cómo viene cada uno hasta el ${dlarga(to)}`;
+  $('#cjleg').innerHTML = any ? CB.map(b => `<span><i class="key line" style="background:${CCOL[b]}"></i>${BOOK[b]}</span>`).join('') : '';
+  if (!any) { $('#cjchart').innerHTML = '<p class="empty">Cuando cargues los saldos de hoy, acá vas a ver día por día cómo viene la plata de cada uno.</p>'; return; }
   for (const b of CB) { let v = R[b].tiene; ser[b] = [];
     for (let k = 0; k < n; k++) { const d = addD(hoy, k); for (const it of items) if (it.b === b && (k === 0 ? it.f <= d : it.f === d)) v += it.tipo === 'entra' ? it.m : -it.m; ser[b].push(v); } }
-  const vals = [...ser.n, ...ser.p], hi0 = Math.max(1, ...vals), lo0 = Math.min(0, ...vals);
+  /* lo más bajo de cada uno, solo si baja de donde arranca */
+  const mins = [];
+  for (const b of CB) { const s = ser[b], mn = Math.min(...s), k = s.indexOf(mn); if (mn < s[0] - 1 && !(b === 'p' && mn >= 0)) mins.push({b, mn, k}); }
+  const minTxt = ({b, mn, k}) => mn < 0 ? `A ${BOOK[b]} le faltarían ${money(-mn)} el ${dm(addD(hoy, k))}` : `Lo más bajo de ${BOOK[b]}: ${money(mn)} el ${dm(addD(hoy, k))}`;
+  const vals = [...ser.n, ...ser.p], hi0 = Math.max(1, ...vals), lo00 = Math.min(0, ...vals);
+  /* en pantalla ancha el aviso va debajo del punto más bajo: se deja lugar abajo para que no pise la línea */
+  const lo0 = mins.length && !narrow ? Math.min(lo00, Math.min(...mins.map(x => x.mn)) - (hi0 - lo00) * 0.22) : lo00;
   const r = (hi0 - lo0) / 4, p10 = 10 ** Math.floor(Math.log10(r)), q = r / p10, step = (q <= 1 ? 1 : q <= 2 ? 2 : q <= 2.5 ? 2.5 : q <= 5 ? 5 : 10) * p10;
   const hi = Math.ceil(hi0 / step) * step, lo = Math.floor(lo0 / step) * step;
-  const narrow = ($('#cjchart').clientWidth || 1000) < 600; cjNarrow = narrow;
   const W = narrow ? 380 : 760, FS = narrow ? 11 : 12, FA = narrow ? 12 : 13;
   const X0 = narrow ? 44 : 60, X1 = narrow ? 290 : 640, Y0 = 220, YT = 24, xs = k => X0 + (X1 - X0) * k / Math.max(1, n - 1), ys = v => YT + (hi - v) / (hi - lo) * (Y0 - YT), f1 = x => x.toFixed(1);
   let g = '';
@@ -722,20 +731,22 @@ function renderCajaChart(R, items) {
   for (const b of CB) { const s = ser[b]; let d = `M${X0} ${f1(ys(s[0]))}`;
     for (let k = 1; k < n; k++) if (s[k] !== s[k - 1]) d += `H${f1(xs(k))}V${f1(ys(s[k]))}`;
     g += `<path d="${d}H${X1}" fill="none" stroke="${CCOL[b]}" stroke-width="2.5" stroke-linejoin="round"/>`; }
-  /* lo más bajo de cada uno, solo si baja de donde arranca */
-  let ann = 0;
-  for (const b of CB) { const s = ser[b], mn = Math.min(...s), k = s.indexOf(mn);
-    if (!(mn < s[0] - 1) || (b === 'p' && mn >= 0)) continue;
-    const x = xs(k), y = ys(mn), tx = Math.max(narrow ? 4 : X0, Math.min(X1 - (narrow ? 200 : 300), x - 10)), ty = Math.min(Y0 - 6, y + 22 + ann * 16); ann++;
-    g += `<circle cx="${f1(x)}" cy="${f1(y)}" r="5" fill="${CCOL[b]}" stroke="var(--bg)" stroke-width="2"/><text x="${f1(tx)}" y="${f1(ty)}" font-size="${FA}" font-weight="700" fill="var(--ink)">${esc(narrow ? (mn < 0 ? `Faltarían ${money(-mn)} el ${dm(addD(hoy, k))}` : `Mínimo: ${money(mn)} el ${dm(addD(hoy, k))}`) : mn < 0 ? `A ${BOOK[b]} le faltarían ${money(-mn)} el ${dm(addD(hoy, k))}` : `Lo más bajo de ${BOOK[b]}: ${money(mn)} el ${dm(addD(hoy, k))}`)}</text>`; }
+  let prevTy = -99;
+  for (const m of mins) { const x = xs(m.k), y = ys(m.mn);
+    g += `<circle cx="${f1(x)}" cy="${f1(y)}" r="5" fill="${CCOL[m.b]}" stroke="var(--bg)" stroke-width="2"/>`;
+    if (narrow) continue;
+    let ty = y + 22; if (Math.abs(ty - prevTy) < 16) ty = prevTy + 16; ty = Math.min(Y0 - 4, ty); prevTy = ty;
+    const tx = Math.max(X0, Math.min(X1 - 300, x - 10));
+    g += `<text x="${f1(tx)}" y="${f1(ty)}" font-size="${FA}" font-weight="700" fill="var(--ink)">${esc(minTxt(m))}</text>`; }
   /* dónde termina cada uno */
   let yn = ys(ser.n[n - 1]), yp = ys(ser.p[n - 1]); if (Math.abs(yn - yp) < 34) { const m = (yn + yp) / 2, up = yn < yp ? -1 : 1; yn = m + up * 17; yp = m - up * 17; }
   for (const [b, y] of [['n', yn], ['p', yp]]) g += `<text x="${X1 + 8}" y="${f1(y - 2)}" font-size="${FA}" font-weight="700" fill="var(--ink)">${BOOK[b]}</text><text x="${X1 + 8}" y="${f1(y + 14)}" font-size="${FA}" fill="var(--ink)">${esc(money(ser[b][n - 1]))}</text>`;
   for (let k = 0; k < n; k += 7) g += `<text x="${f1(xs(k))}" y="243" text-anchor="middle" font-size="${FS}" fill="var(${k ? '--mut' : '--ink'})" font-weight="${k ? 400 : 700}">${k ? esc(dm(addD(hoy, k))) : 'Hoy'}</text>`;
   if ((n - 1) % 7 > (narrow ? 4 : 2)) g += `<text x="${X1}" y="243" text-anchor="middle" font-size="${FS}" fill="var(--mut)">${esc(dm(to))}</text>`;
-  $('#cjchart').innerHTML = `<svg viewBox="0 0 ${W} 252" role="img" aria-label="${esc(`Cómo viene la plata hasta el ${dlarga(to)}: Casimiro termina en ${money(ser.n[n - 1])} y Patri en ${money(ser.p[n - 1])}.`)}">${g}</svg>`;
-  $('#cjcharth').textContent = `Cómo viene cada uno hasta el ${dlarga(to)}`;
-  $('#cjleg').innerHTML = CB.map(b => `<span><i class="key line" style="background:${CCOL[b]}"></i>${BOOK[b]}</span>`).join('');
+  const lbl = `Cómo viene la plata hasta el ${dlarga(to)}: Casimiro termina en ${money(ser.n[n - 1])} y Patri en ${money(ser.p[n - 1])}.${mins.map(m => ' ' + minTxt(m) + '.').join('')}`;
+  /* en el celular los avisos van abajo del gráfico, con el color de cada uno */
+  const notes = narrow && mins.length ? `<ul style="list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px;font-size:15px;font-weight:600">${mins.map(m => `<li style="display:flex;align-items:center;gap:8px">${sw(m.b)}<span>${esc(minTxt(m))}</span></li>`).join('')}</ul>` : '';
+  $('#cjchart').innerHTML = `<svg viewBox="0 0 ${W} 252" role="img" aria-label="${esc(lbl)}">${g}</svg>${notes}`;
 }
 function renderCajaLists(S, items) {
   const hoy = today(), to = horizonte(), fil = it => cjFil === 'all' || it.b === cjFil, {banco, res} = S, traer = new Set();
