@@ -11,8 +11,8 @@ const fmtU = new Intl.NumberFormat('es-AR', {style:'currency', currency:'USD', m
 const usd = n => fmtU.format(n || 0);
 const amount = i => i.miss ? 'Falta el monto' : !i.u ? money(i.m) : i.m ? `${money(i.m)} (${usd(i.u)})` : usd(i.u);
 const compact = n => { const a = Math.abs(n), s = n < 0 ? '-' : ''; return a >= 1e6 ? s + (a/1e6).toLocaleString('es-AR',{maximumFractionDigits:1}) + ' M' : a >= 1e3 ? s + Math.round(a/1e3) + ' mil' : s + Math.round(a); };
-const BOOK = {n:'Casimiro', f:'Franche', p:'Patri', i:'Inversión'};
-const HASH = {n:'casimiro', f:'franche', p:'patri', i:'inversion'}, TABS = ['n','f','p','i'];
+const BOOK = {c:'Caja', n:'Casimiro', f:'Franche', p:'Patri', i:'Inversión'};
+const HASH = {c:'caja', n:'casimiro', f:'franche', p:'patri', i:'inversion'}, TABS = ['c','n','f','p','i'];
 const TIPO = {venta:'Venta', alquiler:'Alquiler de traje', fijo:'Gasto fijo', variable:'Gasto variable', cheque:'Cheque',
   sueldo:'Sueldo o ingreso', gasto:'Gasto', ahorro:'Ahorro', puse:'Puso en Casimiro', devolvio:'Le devolvió Casimiro',
   casa:'Gasto en la casa', dolares:'Compra de dólares'};
@@ -85,7 +85,7 @@ const touch = matchMedia('(pointer:coarse)').matches;
 
 let sb = null, me = null, all = [], channel = null;
 const fromHash = h => TABS.find(b => '#' + HASH[b] === h);
-let tab = fromHash(location.hash) || 'n', sel = today().slice(0,7), chip = 'all', showAll = false;
+let tab = fromHash(location.hash) || 'c', sel = today().slice(0,7), chip = 'all', showAll = false;
 let catPer = {n:'mes', f:'mes', p:'mes', i:'todo'}, catSel = null, catHover = null, donutData = [];
 let rev = [], listening = false, heard = false, rec = null, lastUndo = null, repItems = null;
 const who = () => me ? me.libro : 'f';
@@ -108,7 +108,7 @@ async function start() {
   if (error || !data) { await sb.auth.signOut(); showLogin('Tu usuario existe pero no está habilitado. Revisá que tu mail esté en la tabla "miembros" (paso 1 de la guía).'); return; }
   me = data; $('#hola').textContent = 'Hola, ' + data.nombre;
   $('#login').hidden = true; $('#app').hidden = false;
-  render(); await load(); startLive();
+  render(); await Promise.all([load(), loadCaja()]); startLive();
 }
 $('#loginform').addEventListener('submit', async e => {
   e.preventDefault();
@@ -142,13 +142,17 @@ async function load() {
   } catch (e) { $('#load').textContent = 'No se pudieron leer los datos. Revisá tu internet y recargá la página.'; }
   render();
 }
-let liveT = 0;
+let liveT = 0, cjLiveT = 0, cjChannel = null;
 function startLive() {
   stopLive();
   channel = sb.channel('movimientos').on('postgres_changes', {event:'*', schema:'public', table:'movimientos'}, () => { clearTimeout(liveT); liveT = setTimeout(load, 500); }).subscribe();
+  cjChannel = sb.channel('caja');
+  for (const t of ['cuentas','saldos','programados','programados_hechos'])
+    cjChannel.on('postgres_changes', {event:'*', schema:'public', table:t}, () => { clearTimeout(cjLiveT); cjLiveT = setTimeout(loadCaja, 500); });
+  cjChannel.subscribe();
 }
-function stopLive() { if (channel) { sb.removeChannel(channel); channel = null; } }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && me) load(); });
+function stopLive() { if (channel) { sb.removeChannel(channel); channel = null; } if (cjChannel) { sb.removeChannel(cjChannel); cjChannel = null; } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && me) { load(); loadCaja(); } });
 const toRow = (id, it) => ({id, fecha:it.f, libro:it.b, tipo:it.t, monto:it.m, usd:Number(it.u) > 0 ? Number(it.u) : null, detalle:it.d || '', pago:it.p || '', rubro:it.c || '', origen:it.s || '', nota:it.x || ''});
 async function upsert(rows, ignore) {
   for (let i = 0; i < rows.length; i += 500) {
@@ -197,6 +201,8 @@ const catTag = i => i.k ? ` <span class="tag"><i class="dot" style="background:$
 function render() {
   $$('#tabs button').forEach(b => { const on = b.dataset.b === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
   $('#main').setAttribute('aria-labelledby', 't-' + tab);
+  $('#cajav').hidden = tab !== 'c'; $('#libv').hidden = tab === 'c';
+  if (tab === 'c') { renderCaja(); return; }
   $('#asklab').textContent = ASK[tab] || `¿Qué gastó o cobró ${BOOK[tab]}?`;
   $('#txt').placeholder = PH[tab] || PH.f;
   $('#mname').textContent = mlong(sel);
@@ -538,6 +544,361 @@ mic.addEventListener('click', () => {
   catch (e) { noDictation('No se pudo abrir el micrófono. Usá el del teclado.'); }
 });
 
+/* ---------- Caja: plata libre de Casimiro y de Patri, lo que sale y lo que entra ----------
+   Saldos: los carga cada una a mano (después llegan solos de los reportes del banco).
+   Gastos e ingresos fijos: tabla "programados"; al marcarlos pagados se anotan en la libreta.
+   Los cheques y movimientos con fecha futura que ya están en las libretas también cuentan. */
+const CB = ['n','p'], CCOL = {n:'var(--cas)', p:'var(--pat)'};
+const FREQ = {mensual:'Cada mes', semanal:'Cada semana', bimestral:'Cada 2 meses', unico:'Una vez'};
+const NOTA = {'':'Sin nota', estimado:'Estimado', confirmar:'A confirmar', debito:'Débito automático'};
+const ROL = {banco:'Banco del negocio', reserva:'Reserva que rinde', sueldo:'Cuenta sueldo', efectivo:'Efectivo', '':'Otra'};
+const DCOR = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'], DSEM = ['lunes','martes','miércoles','jueves','viernes','sábado','domingo'];
+const COLCHON = 100000;
+const CHECK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
+let cuentas = [], saldos = [], progs = [], hechos = [], cajaErr = '', cajaListo = false, cjFil = 'all', cjEdit = null, cjCta = null, cjNarrow = null;
+const sw = b => `<i class="sw" style="background:${CCOL[b]}" aria-hidden="true"></i>`;
+const dOf = s => new Date(Date.UTC(+s.slice(0,4), +s.slice(5,7)-1, +s.slice(8,10)));
+const isoD = d => d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate());
+const addD = (s, k) => { const d = dOf(s); d.setUTCDate(d.getUTCDate() + k); return isoD(d); };
+const dDiff = (a, b) => Math.round((dOf(a) - dOf(b)) / 864e5);
+const lastDay = mk => new Date(Date.UTC(+mk.slice(0,4), +mk.slice(5,7), 0)).getUTCDate();
+const wday = s => (dOf(s).getUTCDay() + 6) % 7;
+const dlab = s => `${DCOR[wday(s)]} ${+s.slice(8,10)}/${+s.slice(5,7)}`;
+const dlarga = s => `${+s.slice(8,10)} de ${MESL.format(dOf(s))}`;
+const horizonte = () => { const mk = addD(today(), 25).slice(0,7); return mk + '-' + pad(lastDay(mk)); };
+const DLONG = new Intl.DateTimeFormat('es-AR', {weekday:'long', day:'numeric', month:'long', timeZone:'UTC'});
+
+async function loadCaja() {
+  if (!sb) return;
+  try {
+    const desde = addD(today(), -62);
+    const [a, b, c, d] = await Promise.all([
+      sb.from('cuentas').select('*').order('orden'),
+      sb.from('saldos').select('*').order('fecha', {ascending:false}).order('creado', {ascending:false}).limit(1000),
+      sb.from('programados').select('*').order('creado'),
+      sb.from('programados_hechos').select('*').gte('fecha', desde)]);
+    const e = a.error || b.error || c.error || d.error; if (e) throw e;
+    cuentas = a.data.map(r => ({id:r.id, nombre:r.nombre, rol:r.rol || '', orden:r.orden || 0, activa:r.activa !== false}));
+    saldos = b.data.map(r => ({id:r.id, cuenta:r.cuenta, b:r.libro, m:Number(r.monto) || 0, f:String(r.fecha).slice(0,10), c:String(r.creado || '')}));
+    progs = c.data.map(r => ({id:r.id, b:r.libro, tipo:r.tipo, nombre:r.nombre || '', m:Number(r.monto) || 0, frec:r.frecuencia || 'mensual', dia:Number(r.dia) || 0,
+      fecha:r.fecha ? String(r.fecha).slice(0,10) : '', cuenta:r.cuenta || '', nota:r.nota || '', activo:r.activo !== false, revisado:r.revisado !== false,
+      desde:r.desde ? String(r.desde).slice(0,10) : '', hasta:r.hasta ? String(r.hasta).slice(0,10) : ''}));
+    hechos = d.data.map(r => ({id:r.id, prog:r.programado, f:String(r.fecha).slice(0,10), m:Number(r.monto) || 0, mov:r.movimiento || ''}));
+    cajaErr = ''; cajaListo = true;
+  } catch (e) {
+    const m = String(e && (e.message || e.code) || '');
+    cajaErr = /does not exist|PGRST20|42P01|schema cache/i.test(m) ? 'Falta crear las tablas de la Caja en Supabase (archivo supabase/caja.sql).'
+      : 'No se pudieron leer los datos de la Caja. Revisá tu internet y recargá la página.';
+  }
+  if (tab === 'c') renderCaja();
+}
+
+/* Fechas en que toca cada gasto o ingreso fijo entre dos días (incluidos) */
+function occ(p, from, to) {
+  const out = [], a = p.desde && p.desde > from ? p.desde : from, z = p.hasta && p.hasta < to ? p.hasta : to;
+  if (a > z) return out;
+  if (p.frec === 'unico') { if (p.fecha && p.fecha >= a && p.fecha <= z) out.push(p.fecha); return out; }
+  if (p.frec === 'semanal') { for (let s = addD(a, ((p.dia || 0) - wday(a) + 7) % 7); s <= z; s = addD(s, 7)) out.push(s); return out; }
+  const ref = (p.fecha || p.desde || a).slice(0,7), dia = p.frec === 'bimestral' && p.fecha ? +p.fecha.slice(8,10) : p.dia;
+  for (let mk = a.slice(0,7); mk <= z.slice(0,7); mk = addM(mk, 1)) {
+    if (p.frec === 'bimestral') { const k = (+mk.slice(0,4) - +ref.slice(0,4)) * 12 + (+mk.slice(5,7) - +ref.slice(5,7)); if (((k % 2) + 2) % 2) continue; }
+    const s = mk + '-' + pad(Math.min(Math.max(1, dia || 1), lastDay(mk)));
+    if (s >= a && s <= z) out.push(s);
+  }
+  return out;
+}
+/* Un gasto fijo cuenta como pagado si se marcó, o si ya está anotado en la libreta (mismo nombre, monto parecido, fecha cercana) */
+const TM = {'n|sale':['fijo','variable','cheque'], 'p|sale':['gasto'], 'p|entra':['sueldo'], 'n|entra':[]};
+const STOP = new Set(['del','de','la','las','los','el','al','local','casa','pago','cuota','con','por','para','mes','primer','segundo','tercer']);
+const toks = s => norm(s).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !STOP.has(w));
+const nameHit = (a, b) => { const x = toks(a), y = toks(b); return x.some(p => y.some(q => p.startsWith(q.slice(0,6)) || q.startsWith(p.slice(0,6)))); };
+function cajaItems() {
+  const hoy = today(), to = horizonte(), from = addD(hoy, -12), done = new Set(hechos.map(h => h.id)), used = new Set(hechos.map(h => h.mov).filter(Boolean)), out = [];
+  for (const p of progs) if (p.activo && p.m > 0) for (const f of occ(p, from, to)) out.push({key:p.id + '|' + f, p, f, b:p.b, tipo:p.tipo, nombre:p.nombre, m:p.m, nota:p.nota, cuenta:p.cuenta});
+  out.sort((x, y) => x.f < y.f ? -1 : x.f > y.f ? 1 : 0);
+  for (const it of out) {
+    if (done.has(it.key)) { it.done = true; continue; }
+    if (it.f > addD(hoy, 4)) continue;
+    const ok = TM[it.b + '|' + it.tipo] || [], win = it.p.frec === 'semanal' ? 3 : 12; let best = null, bs = 9;
+    for (const i of all) {
+      if (i.b !== it.b || !ok.includes(i.t) || used.has(i.id) || !(i.m > 0) || i.f > hoy) continue;
+      const dd = Math.abs(dDiff(i.f, it.f)); if (dd > win) continue;
+      const r = i.m / it.m; if (r < .6 || r > 1.6 || !nameHit(it.nombre, i.d)) continue;
+      const sc = Math.abs(1 - r) + dd / 30; if (sc < bs) { bs = sc; best = i; }
+    }
+    if (best) { used.add(best.id); it.done = true; it.mov = best; }
+  }
+  const pend = out.filter(it => !it.done);
+  for (const i of all) if ((i.b === 'n' || i.b === 'p') && i.f > hoy && i.f <= to && i.m > 0) {
+    const sale = ['fijo','variable','cheque','gasto'].includes(i.t), entra = ['venta','alquiler','sueldo'].includes(i.t);
+    if (sale || entra) pend.push({key:'mov|' + i.id, mov:i, f:i.f, b:i.b, tipo:sale ? 'sale' : 'entra', nombre:i.d || TIPO[i.t], m:i.m, nota:i.t === 'cheque' ? 'cheque' : '', cuenta:''});
+  }
+  pend.sort((x, y) => x.f < y.f ? -1 : x.f > y.f ? 1 : y.m - x.m);
+  return pend;
+}
+function saldoInfo() {
+  const last = {};
+  for (const s of saldos) { const k = s.cuenta + '|' + s.b, o = last[k]; if (!o || s.f > o.f || (s.f === o.f && s.c > o.c)) last[k] = s; }
+  const act = cuentas.filter(c => c.activa), tiene = {n:0, p:0}; let upd = '';
+  for (const c of act) for (const b of CB) { const s = last[c.id + '|' + b]; if (s) { tiene[b] += s.m; if (s.f > upd) upd = s.f; } }
+  return {last, act, tiene, upd, any:!!upd, banco:act.find(c => c.rol === 'banco'), res:act.find(c => c.rol === 'reserva')};
+}
+/* Sugerencia del día: lo que sobra en el banco va a la reserva; si falta para lo de los próximos 2 días, se trae */
+function transferencia(S, items) {
+  const {banco, res} = S; if (!banco || !res) return null;
+  const sbk = S.last[banco.id + '|n']; if (!sbk) return null;
+  const lim = addD(today(), 2), sr = S.last[res.id + '|n'], rbal = sr ? sr.m : 0;
+  const need = items.filter(it => it.b === 'n' && it.tipo === 'sale' && it.f <= lim && (!it.cuenta || it.cuenta === banco.id)).reduce((a, it) => a + it.m, 0);
+  const sobra = sbk.m - need - COLCHON;
+  if (sobra >= 50000) return {de:banco, a:res, m:Math.floor(sobra / 1000) * 1000, txt:`Pasar del ${banco.nombre} a ${res.nombre}`};
+  if (sbk.m < need) { const m = Math.min(Math.ceil((need + COLCHON - sbk.m) / 10000) * 10000, Math.max(0, rbal));
+    if (m > 0) return {de:res, a:banco, m, txt:`Traer de ${res.nombre} al ${banco.nombre}`, why:`Para pagar ${money(need)} en los próximos 2 días`}; }
+  return null;
+}
+
+function renderCaja() {
+  const hoy = today(), to = horizonte();
+  $('#cjerr').hidden = !cajaErr; $('#cjerr').textContent = cajaErr;
+  const S = saldoInfo(), items = cajaItems();
+  const R = {}; for (const b of CB) { const s = t => items.filter(it => it.b === b && it.tipo === t).reduce((a, it) => a + it.m, 0);
+    R[b] = {tiene:S.tiene[b], entra:s('entra'), sale:s('sale')}; R[b].libre = R[b].tiene + R[b].entra - R[b].sale; }
+  $('#cjhoy').textContent = 'Hoy, ' + DLONG.format(dOf(hoy)).replace(',', '');
+  $('#cjhor').textContent = `Plata libre hasta el ${dlarga(to)}`;
+  const tot = R.n.libre + R.p.libre; $('#cjtotal').textContent = S.any ? money(tot) : '—'; $('#cjtotal').classList.toggle('neg', S.any && tot < 0);
+  if (!S.any) $('#cjhor').textContent = 'Para ver la plata libre, cargá los saldos de hoy';
+  $('#cjcards').innerHTML = CB.map(b => { const r = R[b], neg = S.any && r.libre < 0;
+    return `<article class="cj-card" style="--c:${CCOL[b]}"><div class="nm">${sw(b)}${BOOK[b]}</div><div class="lv ${neg ? 'neg' : ''}">${S.any ? esc(money(r.libre)) : '—'}</div>
+      <div class="ll">${!S.any ? 'falta cargar los saldos' : neg ? 'faltan para cubrir lo que hay que pagar' : b === 'p' ? 'libre para el día a día' : 'libre'}</div>
+      <dl><dt>Tiene</dt><dd>${S.any ? esc(money(r.tiene)) : 'Sin cargar'}</dd><dt>Le va a entrar</dt><dd class="in">+ ${esc(money(r.entra))}</dd><dt>Tiene que pagar</dt><dd>− ${esc(money(r.sale))}</dd></dl></article>`; }).join('');
+  renderTodo(S, items); renderCuentas(S); renderCajaChart(R, items); renderCajaLists(S, items); renderCierre();
+  if (!$('#cjprog').contains(document.activeElement)) renderProgEditor();
+  if (!$('#cjcta').contains(document.activeElement)) renderCtaEditor();
+}
+function renderTodo(S, items) {
+  const hoy = today(), td = [];
+  if (!cajaListo) { $('#cjtodo').innerHTML = `<p class="cj-ok">${cajaErr ? esc(cajaErr) : 'Cargando…'}</p>`; return; }
+  if (!S.any) td.push(`<div class="td"><div class="tx">Cargá cuánto hay hoy en cada cuenta para empezar.</div><button class="btn pri" type="button" data-cj="saldos">Cargar saldos</button></div>`);
+  else if (S.upd < addD(hoy, -1)) td.push(`<div class="td"><div class="tx">Actualizar los saldos<span class="note">Los últimos son del ${esc(dm(S.upd))}</span></div><button class="btn pri" type="button" data-cj="saldos">Actualizar</button></div>`);
+  const tr = transferencia(S, items);
+  if (tr) td.push(`<div class="td"><div class="tx">${esc(tr.txt)}<div class="big">${esc(money(tr.m))}</div>${tr.why ? `<span class="note">${esc(tr.why)}</span>` : ''}</div><button class="btn" type="button" data-cj="pase" data-de="${esc(tr.de.id)}" data-a="${esc(tr.a.id)}" data-m="${tr.m}">Hecho</button></div>`);
+  for (const it of items.filter(x => x.p && x.f <= hoy)) {
+    const verb = it.tipo === 'sale' ? '¿Ya se pagó' : it.b === 'p' ? '¿Ya cobraste' : '¿Ya entró', est = it.nota === 'estimado' || it.nota === 'confirmar', id = 'am' + it.key.replace(/[^A-Za-z0-9]/g, '');
+    td.push(`<div class="td"><div class="tx">${verb} ${esc(it.nombre)}?<span class="note">${esc(BOOK[it.b])}, ${esc(dlab(it.f))}${it.f < hoy ? ', ya pasó la fecha' : ''}</span>
+      ${est ? `<label class="sr" for="${id}">Monto real</label><input id="${id}" data-am="${esc(it.key)}" inputmode="decimal" value="${esc(String(it.m))}">` : `<div class="big">${esc(money(it.m))}</div>`}</div>
+      <button class="btn" type="button" data-done="${esc(it.key)}">${it.tipo === 'sale' ? 'Pagado' : 'Cobrado'}</button></div>`);
+  }
+  const nrev = progs.filter(p => !p.revisado).length;
+  if (nrev) td.push(`<div class="td"><div class="tx">Revisar los gastos e ingresos fijos que precargamos (${nrev})</div><button class="btn" type="button" data-cj="revisar">Revisar</button></div>`);
+  $('#cjtodo').innerHTML = td.join('') + (S.any && S.upd >= addD(hoy, -1) ? `<p class="cj-ok">${CHECK}<span>Saldos al ${esc(dm(S.upd))}.${td.length ? '' : ' Todo al día.'}</span></p>` : '');
+}
+function renderCuentas(S) {
+  $('#cjacc').innerHTML = S.act.map(c => {
+    const vn = S.last[c.id + '|n'], vp = S.last[c.id + '|p'], n = vn ? vn.m : 0, p = vp ? vp.m : 0, t = n + p, f = [vn, vp].filter(Boolean).map(s => s.f).sort().pop();
+    const w = v => t > 0 ? Math.max(0, v / t * 100) : 0, parts = [['n', n], ['p', p]].filter(x => w(x[1]) > 0);
+    const leg = !f ? '<span>Sin cargar</span>' : n && p ? `<span>Casimiro ${esc(money(n))}</span><span>Patri ${esc(money(p))}</span>` : `<span>${n ? 'Casimiro' : p ? 'Patri' : 'Vacía'}</span><span>al ${esc(dm(f))}</span>`;
+    return `<div class="acc"><div class="an">${esc(c.nombre)}</div><div class="av ${t < 0 ? 'neg' : ''}">${f ? esc(money(t)) : '—'}</div>
+      <div class="sbar" aria-hidden="true">${parts.map(([b, v]) => `<i style="width:${w(v).toFixed(1)}%;background:${CCOL[b]}"></i>`).join('')}</div><div class="al">${leg}</div></div>`; }).join('')
+    || '<p class="empty">No hay cuentas. Agregalas en Ajustes de la Caja, más abajo.</p>';
+}
+function renderSaldoForm() {
+  const S = saldoInfo();
+  $('#cjsaldos').innerHTML = `<h3>Saldos</h3><p class="status">Poné cuánto hay en cada cuenta y de quién es esa plata. Si una cuenta es toda de una sola, dejá vacía la otra columna.</p>
+    <div class="scroll"><table><thead><tr><th>Cuenta</th><th class="num">Casimiro</th><th class="num">Patri</th></tr></thead><tbody>${S.act.map(c => `<tr><td>${esc(c.nombre)}</td>${CB.map(b => { const s = S.last[c.id + '|' + b], id = 'sv' + c.id.replace(/[^A-Za-z0-9]/g, '') + b;
+      return `<td><label class="sr" for="${id}">${esc(c.nombre)}, ${BOOK[b]}</label><input id="${id}" data-sc="${esc(c.id)}" data-sb="${b}" inputmode="decimal" placeholder="$ 0" value="${s ? esc(String(s.m)) : ''}"></td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="actions"><label for="cjsf" class="status">Fecha</label><input type="date" id="cjsf" value="${today()}" style="width:auto"><button class="btn pri" type="submit">Guardar saldos</button><button class="btn" type="button" data-cj="cerrar">Cancelar</button><span class="status" id="cjsmsg" role="status"></span></div>`;
+}
+function renderCajaChart(R, items) {
+  const hoy = today(), to = horizonte(), n = dDiff(to, hoy) + 1, ser = {};
+  for (const b of CB) { let v = R[b].tiene; ser[b] = [];
+    for (let k = 0; k < n; k++) { const d = addD(hoy, k); for (const it of items) if (it.b === b && (k === 0 ? it.f <= d : it.f === d)) v += it.tipo === 'entra' ? it.m : -it.m; ser[b].push(v); } }
+  const vals = [...ser.n, ...ser.p], hi0 = Math.max(1, ...vals), lo0 = Math.min(0, ...vals);
+  const r = (hi0 - lo0) / 4, p10 = 10 ** Math.floor(Math.log10(r)), q = r / p10, step = (q <= 1 ? 1 : q <= 2 ? 2 : q <= 2.5 ? 2.5 : q <= 5 ? 5 : 10) * p10;
+  const hi = Math.ceil(hi0 / step) * step, lo = Math.floor(lo0 / step) * step;
+  const narrow = ($('#cjchart').clientWidth || 1000) < 600; cjNarrow = narrow;
+  const W = narrow ? 380 : 760, FS = narrow ? 11 : 12, FA = narrow ? 12 : 13;
+  const X0 = narrow ? 44 : 60, X1 = narrow ? 290 : 640, Y0 = 220, YT = 24, xs = k => X0 + (X1 - X0) * k / Math.max(1, n - 1), ys = v => YT + (hi - v) / (hi - lo) * (Y0 - YT), f1 = x => x.toFixed(1);
+  let g = '';
+  for (let v = lo; v <= hi + 1; v += step) g += `<line x1="${X0}" x2="${X1}" y1="${f1(ys(v))}" y2="${f1(ys(v))}" stroke="var(${v === 0 ? '--mut' : '--grid'})"/><text x="${X0 - 8}" y="${f1(ys(v) + 4)}" text-anchor="end" font-size="${FS}" fill="var(--mut)">${esc(compact(v))}</text>`;
+  for (const b of CB) { const s = ser[b]; let d = `M${X0} ${f1(ys(s[0]))}`;
+    for (let k = 1; k < n; k++) if (s[k] !== s[k - 1]) d += `H${f1(xs(k))}V${f1(ys(s[k]))}`;
+    g += `<path d="${d}H${X1}" fill="none" stroke="${CCOL[b]}" stroke-width="2.5" stroke-linejoin="round"/>`; }
+  /* lo más bajo de cada uno, solo si baja de donde arranca */
+  let ann = 0;
+  for (const b of CB) { const s = ser[b], mn = Math.min(...s), k = s.indexOf(mn);
+    if (!(mn < s[0] - 1) || (b === 'p' && mn >= 0)) continue;
+    const x = xs(k), y = ys(mn), tx = Math.max(narrow ? 4 : X0, Math.min(X1 - (narrow ? 200 : 300), x - 10)), ty = Math.min(Y0 - 6, y + 22 + ann * 16); ann++;
+    g += `<circle cx="${f1(x)}" cy="${f1(y)}" r="5" fill="${CCOL[b]}" stroke="var(--bg)" stroke-width="2"/><text x="${f1(tx)}" y="${f1(ty)}" font-size="${FA}" font-weight="700" fill="var(--ink)">${esc(narrow ? (mn < 0 ? `Faltarían ${money(-mn)} el ${dm(addD(hoy, k))}` : `Mínimo: ${money(mn)} el ${dm(addD(hoy, k))}`) : mn < 0 ? `A ${BOOK[b]} le faltarían ${money(-mn)} el ${dm(addD(hoy, k))}` : `Lo más bajo de ${BOOK[b]}: ${money(mn)} el ${dm(addD(hoy, k))}`)}</text>`; }
+  /* dónde termina cada uno */
+  let yn = ys(ser.n[n - 1]), yp = ys(ser.p[n - 1]); if (Math.abs(yn - yp) < 34) { const m = (yn + yp) / 2, up = yn < yp ? -1 : 1; yn = m + up * 17; yp = m - up * 17; }
+  for (const [b, y] of [['n', yn], ['p', yp]]) g += `<text x="${X1 + 8}" y="${f1(y - 2)}" font-size="${FA}" font-weight="700" fill="var(--ink)">${BOOK[b]}</text><text x="${X1 + 8}" y="${f1(y + 14)}" font-size="${FA}" fill="var(--ink)">${esc(money(ser[b][n - 1]))}</text>`;
+  for (let k = 0; k < n; k += 7) g += `<text x="${f1(xs(k))}" y="243" text-anchor="middle" font-size="${FS}" fill="var(${k ? '--mut' : '--ink'})" font-weight="${k ? 400 : 700}">${k ? esc(dm(addD(hoy, k))) : 'Hoy'}</text>`;
+  if ((n - 1) % 7 > (narrow ? 4 : 2)) g += `<text x="${X1}" y="243" text-anchor="middle" font-size="${FS}" fill="var(--mut)">${esc(dm(to))}</text>`;
+  $('#cjchart').innerHTML = `<svg viewBox="0 0 ${W} 252" role="img" aria-label="${esc(`Cómo viene la plata hasta el ${dlarga(to)}: Casimiro termina en ${money(ser.n[n - 1])} y Patri en ${money(ser.p[n - 1])}.`)}">${g}</svg>`;
+  $('#cjcharth').textContent = `Cómo viene cada uno hasta el ${dlarga(to)}`;
+  $('#cjleg').innerHTML = CB.map(b => `<span><i class="key line" style="background:${CCOL[b]}"></i>${BOOK[b]}</span>`).join('');
+}
+function renderCajaLists(S, items) {
+  const hoy = today(), to = horizonte(), fil = it => cjFil === 'all' || it.b === cjFil, {banco, res} = S, traer = new Set();
+  if (banco && res && S.last[banco.id + '|n']) { let bal = S.last[banco.id + '|n'].m;
+    for (const it of items) { if (it.f > addD(hoy, 7)) break; if (it.b !== 'n' || (it.cuenta && it.cuenta !== banco.id)) continue;
+      bal += it.tipo === 'entra' ? it.m : -it.m; if (it.tipo === 'sale' && bal < 0) traer.add(it.key); } }
+  const note = it => it.f < hoy ? '<span class="pill late">Ya pasó la fecha</span>' : traer.has(it.key) ? `<span class="pill warn">Traer de ${esc(res.nombre)}</span>`
+    : it.nota === 'confirmar' ? '<span class="pill">A confirmar</span>' : `<span class="mu">${({cheque:'Cheque', debito:'Débito', estimado:'Estimado'})[it.nota] || ''}</span>`;
+  const pronto = addD(hoy, 7);
+  const row = (it, wn) => `<tr><td class="d">${esc(dlab(it.f))}</td><td class="q"><span class="qn">${sw(it.b)}${esc(it.nombre)}</span>${!wn && it.f < hoy ? '<span class="note">Ya pasó la fecha</span>' : ''}</td>
+    <td class="num ${it.tipo === 'entra' ? 'in' : ''}">${it.tipo === 'entra' ? '+ ' : ''}${it.nota === 'estimado' ? '≈ ' : ''}${esc(money(it.m))}</td>${wn ? `<td class="no">${note(it)}</td>` : ''}
+    <td class="ac">${it.p && it.f <= pronto ? `<button class="btn sm" type="button" data-done="${esc(it.key)}" aria-label="Marcar ${esc(it.nombre)} del ${esc(dlab(it.f))} como ${it.tipo === 'sale' ? 'pagado' : 'cobrado'}">${it.tipo === 'sale' ? 'Pagado' : 'Cobrado'}</button>` : ''}</td></tr>`;
+  const tbl = (list, empty, wn) => list.length
+    ? `<thead><tr><th style="width:${wn ? 16 : 20}%">Día</th><th style="width:${wn ? 38 : 40}%">Qué</th><th class="num" style="width:${wn ? 20 : 24}%">Monto</th>${wn ? '<th style="width:14%">Nota</th>' : ''}<th style="width:${wn ? 12 : 16}%"><span class="sr">Acción</span></th></tr></thead>
+      <tbody>${list.map(it => row(it, wn)).join('')}</tbody><tfoot><tr><td>Total</td><td></td><td class="num">${esc(money(list.reduce((a, it) => a + it.m, 0)))}</td>${wn ? '<td></td>' : ''}<td></td></tr></tfoot>`
+    : `<tbody><tr><td class="empty">${empty}</td></tr></tbody>`;
+  $('#cjsaleh').textContent = `Lo que sale hasta el ${dm(to)}`; $('#cjentrah').textContent = `Lo que entra hasta el ${dm(to)}`;
+  $('#cjchips').innerHTML = [['all','Todo'], ['n','Casimiro'], ['p','Patri']].map(([k, l]) => `<button type="button" data-fil="${k}" aria-pressed="${k === cjFil}">${l}</button>`).join('');
+  $('#cjsale').innerHTML = tbl(items.filter(it => it.tipo === 'sale' && fil(it)), 'No hay gastos programados en estos días. Se cargan en Ajustes de la Caja, más abajo.', true);
+  $('#cjentra').innerHTML = tbl(items.filter(it => it.tipo === 'entra' && fil(it)), 'No hay ingresos programados en estos días.', false);
+}
+function renderCierre() {
+  const pm = addM(today().slice(0,7), -1), n = sums('n', pm), p = sums('p', pm);
+  $('#cjcierresec').hidden = !(n.ing || n.gas || p.ing || p.gas); if ($('#cjcierresec').hidden) return;
+  $('#cjcierreh').textContent = `Cómo cerró ${MESL.format(mDate(pm))}`;
+  const blk = (b, title, total, bars, lines) => { const tb = bars.reduce((a, x) => a + Math.max(0, x[1]), 0) || 1;
+    return `<div class="ci"><div class="nm">${sw(b)}${esc(title)}</div><div class="cv">${esc(money(total))}</div>
+      <div class="sbar" aria-hidden="true">${bars.filter(x => x[1] > 0).map(x => `<i style="width:${(x[1] / tb * 100).toFixed(1)}%;background:${x[2]}"></i>`).join('')}</div>
+      <ul>${lines.map(x => `<li><i class="sw" style="background:${x[2]}" aria-hidden="true"></i><span class="x">${x[3] ? `<strong>${esc(x[0])}</strong>` : esc(x[0])}</span><span class="num">${x[3] ? `<strong>${esc(money(x[1]))}</strong>` : esc(money(x[1]))}</span></li>`).join('')}</ul></div>`; };
+  const nq = [n.res >= 0 ? 'Quedó' : 'Faltó', Math.abs(n.res), n.res >= 0 ? 'var(--cas)' : 'var(--bink)', true];
+  const pq = [p.res >= 0 ? 'Le quedó' : 'Le faltó', Math.abs(p.res), p.res >= 0 ? 'var(--pat)' : 'var(--bink)', true];
+  const pput = p.v('puse') - p.v('devolvio');
+  $('#cjcierre').innerHTML = blk('n', 'Casimiro vendió', n.ing, [['g', n.gas, 'var(--c0)'], ['r', n.res, 'var(--cas)']], [['Gastos y cheques', n.gas, 'var(--c0)'], nq])
+    + blk('p', 'Patri cobró', p.ing, [['g', p.gas, 'var(--c0)'], ['c', pput, 'var(--c3)'], ['r', p.res, 'var(--pat)']],
+      [['Gastos', p.gas, 'var(--c0)'], ...(pput ? [[pput > 0 ? 'Puso en Casimiro' : 'Casimiro le devolvió', Math.abs(pput), 'var(--c3)']] : []), pq]);
+}
+
+/* ---------- editores: gastos fijos y cuentas ---------- */
+const optl = (v, list) => list.map(([k, l]) => `<option value="${esc(k)}" ${String(k) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('');
+function blankProg() { const S = saldoInfo(); return {id:'', b:'n', tipo:'sale', nombre:'', m:'', frec:'mensual', dia:1, fecha:'', cuenta:S.banco ? S.banco.id : '', nota:'', activo:true, revisado:true, desde:today(), hasta:''}; }
+function renderProgEditor() {
+  $('#cjprogs').textContent = `Gastos e ingresos fijos (${progs.length})`;
+  if (!$('#cjprogd').open) return;
+  if (!cjEdit) cjEdit = progs.map(p => ({...p}));
+  const ctas = cuentas.filter(c => c.activa).map(c => [c.id, c.nombre]);
+  const dayCell = (p, i) => p.frec === 'semanal' ? `<select data-pe="${i}" data-k="dia" aria-label="Día de la semana">${optl(p.dia, DSEM.map((d, k) => [k, capf(d)]))}</select>`
+    : p.frec === 'mensual' ? `<input data-pe="${i}" data-k="dia" type="number" min="1" max="31" value="${esc(String(p.dia || 1))}" aria-label="Día del mes" style="width:5.5em">`
+    : `<input data-pe="${i}" data-k="fecha" type="date" value="${esc(p.fecha)}" aria-label="${p.frec === 'unico' ? 'Fecha' : 'Próxima vez'}">`;
+  $('#cjprog').innerHTML = `<p class="status">Lo que se paga o se cobra siempre. Usá "Estimado" para los montos que cambian (luz, tarjeta): al marcarlo pagado se pone el monto real. En "Día", para "Cada 2 meses" y "Una vez" va la próxima fecha.</p>
+    <div class="scroll ed"><table><thead><tr><th>De quién</th><th>Sale o entra</th><th>Qué</th><th class="num">Monto</th><th>Cada cuánto</th><th>Día</th><th>Cuenta</th><th>Nota</th><th>Activo</th><th><span class="sr">Quitar</span></th></tr></thead><tbody>${cjEdit.map((p, i) => `<tr>
+      <td><select data-pe="${i}" data-k="b" aria-label="De quién">${optl(p.b, [['n','Casimiro'], ['p','Patri']])}</select></td>
+      <td><select data-pe="${i}" data-k="tipo" aria-label="Sale o entra">${optl(p.tipo, [['sale','Sale'], ['entra','Entra']])}</select></td>
+      <td><input data-pe="${i}" data-k="nombre" value="${esc(p.nombre)}" placeholder="Ej.: Alquiler" aria-label="Qué"></td>
+      <td><input data-pe="${i}" data-k="m" value="${esc(String(p.m || ''))}" inputmode="decimal" placeholder="$ 0" aria-label="Monto" style="text-align:right;width:8.5em"></td>
+      <td><select data-pe="${i}" data-k="frec" aria-label="Cada cuánto">${optl(p.frec, Object.entries(FREQ))}</select></td>
+      <td>${dayCell(p, i)}</td>
+      <td><select data-pe="${i}" data-k="cuenta" aria-label="Cuenta"><option value="">—</option>${optl(p.cuenta, ctas)}</select></td>
+      <td><select data-pe="${i}" data-k="nota" aria-label="Nota">${optl(p.nota, Object.entries(NOTA))}</select></td>
+      <td><input type="checkbox" data-pe="${i}" data-k="activo" ${p.activo ? 'checked' : ''} aria-label="Activo" style="width:24px;min-height:24px"></td>
+      <td><button class="btn sm" type="button" data-pq="${i}" aria-label="Quitar ${esc(p.nombre || 'fila')}">Quitar</button></td></tr>`).join('')}</tbody></table></div>
+    <div class="actions"><button class="btn pri" type="button" data-cj="pguardar">Guardar cambios</button><button class="btn" type="button" data-cj="pagregar">Agregar</button><button class="btn" type="button" data-cj="pdescartar">Descartar cambios</button><span class="status" id="cjpmsg" role="status"></span></div>`;
+}
+async function saveProgs() {
+  const msg = t => { $('#cjpmsg').textContent = t; };
+  const bad = cjEdit.findIndex(p => !String(p.nombre).trim() || !(parseMonto(p.m) > 0) || ((p.frec === 'unico' || p.frec === 'bimestral') && !/^\d{4}-\d{2}-\d{2}$/.test(p.fecha)));
+  if (bad >= 0) { msg(`Falta el nombre, el monto o la fecha en la fila ${bad + 1}.`); return; }
+  const rows = cjEdit.map(p => ({id:p.id || 'p' + newId().slice(1), libro:p.b, tipo:p.tipo, nombre:String(p.nombre).trim().slice(0,80), monto:parseMonto(p.m), frecuencia:p.frec,
+    dia:p.frec === 'semanal' ? Math.max(0, Math.min(6, parseInt(p.dia) || 0)) : p.frec === 'mensual' ? Math.max(1, Math.min(31, parseInt(p.dia) || 1)) : +p.fecha.slice(8,10),
+    fecha:p.frec === 'unico' || p.frec === 'bimestral' ? p.fecha : null, cuenta:p.cuenta || '', nota:p.nota || '', activo:!!p.activo, revisado:true, desde:p.desde || today(), hasta:p.hasta || null}));
+  const del = progs.filter(p => !cjEdit.some(q => q.id === p.id)).map(p => p.id);
+  msg('Guardando…');
+  try {
+    if (rows.length) { const { error } = await sb.from('programados').upsert(rows, {onConflict:'id'}); if (error) throw error; }
+    if (del.length) { const { error } = await sb.from('programados').delete().in('id', del); if (error) throw error; }
+    cjEdit = null; await loadCaja(); toast('Gastos e ingresos fijos guardados.');
+  } catch (e) { msg(dbErr(e)); }
+}
+function renderCtaEditor() {
+  if (!$('#cjctad').open) return;
+  if (!cjCta) cjCta = cuentas.map(c => ({...c}));
+  $('#cjcta').innerHTML = `<div class="scroll ed"><table style="min-width:560px"><thead><tr><th>Cuenta</th><th>Para qué es</th><th>Activa</th></tr></thead><tbody>${cjCta.map((c, i) => `<tr>
+      <td><input data-ce="${i}" data-k="nombre" value="${esc(c.nombre)}" aria-label="Nombre de la cuenta"></td>
+      <td><select data-ce="${i}" data-k="rol" aria-label="Para qué es">${optl(c.rol, Object.entries(ROL))}</select></td>
+      <td><input type="checkbox" data-ce="${i}" data-k="activa" ${c.activa ? 'checked' : ''} aria-label="Activa" style="width:24px;min-height:24px"></td></tr>`).join('')}</tbody></table></div>
+    <p class="status">"Banco del negocio" es donde entran los posnet; "Reserva que rinde" es Cocos. Con esas dos, la Caja te dice cada día cuánto pasar de una a otra. Para dejar de usar una cuenta, destildá "Activa": su historia se guarda.</p>
+    <div class="actions"><button class="btn pri" type="button" data-cj="cguardar">Guardar cuentas</button><button class="btn" type="button" data-cj="cagregar">Agregar cuenta</button><span class="status" id="cjcmsg" role="status"></span></div>`;
+}
+async function saveCtas() {
+  const msg = t => { $('#cjcmsg').textContent = t; };
+  if (cjCta.some(c => !String(c.nombre).trim())) { msg('Falta el nombre de una cuenta.'); return; }
+  const rows = cjCta.map((c, i) => ({id:c.id || 'c' + newId().slice(1), nombre:String(c.nombre).trim().slice(0,60), rol:c.rol || '', orden:i + 1, activa:!!c.activa}));
+  msg('Guardando…');
+  try { const { error } = await sb.from('cuentas').upsert(rows, {onConflict:'id'}); if (error) throw error; cjCta = null; await loadCaja(); toast('Cuentas guardadas.'); }
+  catch (e) { msg(dbErr(e)); }
+}
+
+/* ---------- acciones ---------- */
+async function markDone(key, amt) {
+  const it = cajaItems().find(x => x.key === key); if (!it || !it.p) return;
+  let m = it.m;
+  if (amt != null) m = amt;
+  else if (it.nota === 'estimado' || it.nota === 'confirmar') { const v = prompt(`¿Cuánto fue ${it.nombre}?`, String(it.m)); if (v === null) return; m = parseMonto(v); }
+  if (!(m > 0)) { toast('No se entendió el monto.'); return; }
+  const hoy = today(), f = it.f <= hoy ? it.f : hoy, mid = 'k' + key.replace(/[^A-Za-z0-9]/g, '');
+  const t = it.tipo === 'sale' ? (it.b === 'n' ? 'fijo' : 'gasto') : it.b === 'p' ? 'sueldo' : '';
+  try {
+    if (t) await upsert([toRow(mid, {f, b:it.b, t, m, u:0, d:it.nombre, p:'', c:'', s:'caja', x:''})]);
+    const { error } = await sb.from('programados_hechos').upsert({id:key, programado:it.p.id, fecha:it.f, monto:m, movimiento:t ? mid : ''}, {onConflict:'id'}); if (error) throw error;
+    await Promise.all([load(), loadCaja()]);
+    toast(t ? `Anotado en ${BOOK[it.b]}: ${it.nombre}, ${money(m)}.` : `Marcado: ${it.nombre}.`, async () => {
+      const r = await sb.from('programados_hechos').delete().eq('id', key); if (r.error) throw r.error;
+      if (t) { const r2 = await sb.from('movimientos').delete().eq('id', mid); if (r2.error) throw r2.error; }
+      await Promise.all([load(), loadCaja()]); });
+  } catch (e) { toast(dbErr(e)); }
+}
+async function pase(de, a, m) {
+  const S = saldoInfo(), hoy = today(), v = id => (S.last[id + '|n'] || {m:0}).m;
+  const rows = [{id:'s' + newId().slice(1), cuenta:de, libro:'n', monto:v(de) - m, fecha:hoy}, {id:'s' + newId().slice(1) + 'b', cuenta:a, libro:'n', monto:v(a) + m, fecha:hoy}];
+  try { const { error } = await sb.from('saldos').insert(rows); if (error) throw error; await loadCaja();
+    toast(`Listo: se movieron ${money(m)}.`, async () => { const r = await sb.from('saldos').delete().in('id', rows.map(x => x.id)); if (r.error) throw r.error; await loadCaja(); }); }
+  catch (e) { toast(dbErr(e)); }
+}
+function openSaldos() { const f = $('#cjsaldos'); renderSaldoForm(); f.hidden = false; f.scrollIntoView({behavior:'smooth', block:'start'}); const i = f.querySelector('input'); if (i) i.focus({preventScroll:true}); }
+$('#cjsaldobtn').onclick = () => { if ($('#cjsaldos').hidden) openSaldos(); else $('#cjsaldos').hidden = true; };
+$('#cjsaldos').addEventListener('submit', async e => {
+  e.preventDefault(); const f = $('#cjsf').value || today(), rows = [], msg = t => { $('#cjsmsg').textContent = t; };
+  for (const el of $$('#cjsaldos [data-sc]')) { const v = el.value.trim(); if (!v) continue; const n = parseMonto(v);
+    if (isNaN(n)) { msg('Hay un monto que no se entiende. Escribilo solo con números.'); el.focus(); return; }
+    rows.push({id:'s' + newId().slice(1) + rows.length, cuenta:el.dataset.sc, libro:el.dataset.sb, monto:n, fecha:f}); }
+  if (!rows.length) { msg('Completá al menos una cuenta.'); return; }
+  msg('Guardando…');
+  try { const { error } = await sb.from('saldos').insert(rows); if (error) throw error; $('#cjsaldos').hidden = true; await loadCaja(); toast('Saldos guardados.'); }
+  catch (err) { msg(dbErr(err)); }
+});
+$('#cajav').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.fil) { cjFil = b.dataset.fil; renderCaja(); return; }
+  if (b.dataset.done) { const k = b.dataset.done, inp = $$('#cjtodo [data-am]').find(x => x.dataset.am === k);
+    if (inp && b.closest('#cjtodo')) { const v = parseMonto(inp.value); if (!(v > 0)) { toast('Poné el monto real.'); inp.focus(); return; } markDone(k, v); } else markDone(k); return; }
+  if (b.dataset.pq) { cjEdit.splice(+b.dataset.pq, 1); renderProgEditor(); return; }
+  const a = b.dataset.cj; if (!a) return;
+  if (a === 'saldos') openSaldos();
+  else if (a === 'cerrar') $('#cjsaldos').hidden = true;
+  else if (a === 'pase') pase(b.dataset.de, b.dataset.a, +b.dataset.m);
+  else if (a === 'revisar') { const d = $('#cjprogd'); d.open = true; renderProgEditor(); d.scrollIntoView({behavior:'smooth', block:'start'}); }
+  else if (a === 'pguardar') saveProgs();
+  else if (a === 'pagregar') { cjEdit.push(blankProg()); renderProgEditor(); const r = $$('#cjprog tbody tr').pop(); if (r) r.querySelector('[data-k="nombre"]').focus(); }
+  else if (a === 'pdescartar') { cjEdit = null; renderProgEditor(); }
+  else if (a === 'cguardar') saveCtas();
+  else if (a === 'cagregar') { cjCta.push({id:'', nombre:'', rol:'', orden:cjCta.length + 1, activa:true}); renderCtaEditor(); }
+});
+const edVal = el => el.type === 'checkbox' ? el.checked : el.value;
+$('#cjprog').addEventListener('input', e => { const el = e.target, i = el.dataset.pe; if (i != null && cjEdit[+i]) cjEdit[+i][el.dataset.k] = edVal(el); });
+$('#cjprog').addEventListener('change', e => { const el = e.target, i = el.dataset.pe; if (i == null || !cjEdit[+i]) return; const p = cjEdit[+i]; p[el.dataset.k] = edVal(el);
+  if (el.dataset.k === 'b') { const S = saldoInfo(), def = p.b === 'n' ? S.banco : S.act.find(c => c.rol === 'sueldo'); if (def) p.cuenta = def.id; renderProgEditor(); return; }
+  if (el.dataset.k === 'frec') { if (p.frec === 'semanal') p.dia = Math.min(6, +p.dia || 0); else if (p.frec === 'mensual') p.dia = Math.max(1, +p.dia || 1);
+    else if (!p.fecha) p.fecha = today(); renderProgEditor(); const n = $(`#cjprog [data-pe="${i}"][data-k="frec"]`); if (n) n.focus(); } });
+$('#cjcta').addEventListener('input', e => { const el = e.target, i = el.dataset.ce; if (i != null && cjCta[+i]) cjCta[+i][el.dataset.k] = edVal(el); });
+$('#cjcta').addEventListener('change', e => { const el = e.target, i = el.dataset.ce; if (i != null && cjCta[+i]) cjCta[+i][el.dataset.k] = edVal(el); });
+$('#cjprogd').addEventListener('toggle', () => { if ($('#cjprogd').open) { cjEdit = null; renderProgEditor(); } });
+$('#cjctad').addEventListener('toggle', () => { if ($('#cjctad').open) { cjCta = null; renderCtaEditor(); } });
+
 new ResizeObserver(() => { if (!$('#app').hidden) draw(); }).observe(chart);
+new ResizeObserver(() => { if ($('#app').hidden || tab !== 'c') return; const w = $('#cjchart').clientWidth; if (w && (w < 600) !== cjNarrow) renderCaja(); }).observe($('#cjchart'));
 boot();
 }
