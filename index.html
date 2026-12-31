@@ -135,6 +135,68 @@ details{margin-top:8px;max-width:100%;overflow:hidden}.scroll{max-width:100%}sum
 .login h1{font-size:clamp(28px,6vw,36px);font-weight:800;margin:4px 0 6px}.login p{margin:0 0 18px;color:var(--mut)}
 .login label{display:block;font-weight:600;font-size:15px;margin:14px 0 6px}.login .btn{width:100%;margin-top:20px}
 .login .err{color:var(--bink);font-weight:600;min-height:1.5em;margin:12px 0 0}
+
+/* Caja: plata libre de Casimiro y de Patri, lo que sale y lo que entra */
+:root{--cas:#8a3a26;--pat:#1c9a86;--cast:#f2e3dd;--patt:#ddf0ec}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--cas:#e08a72;--pat:#2aa893;--cast:#3a241e;--patt:#16302b}}
+:root[data-theme=dark]{--cas:#e08a72;--pat:#2aa893;--cast:#3a241e;--patt:#16302b}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;flex:none;vertical-align:-1px}
+.cj-err{margin:0;padding:12px max(5vw,16px);background:var(--warn);font-weight:600}
+.cj-herow{display:flex;flex-wrap:wrap;gap:28px 48px;justify-content:space-between;align-items:flex-start}
+.cj-main{flex:999 1 560px}
+.cj-h1{font-size:clamp(26px,3.2vw,34px);margin-bottom:16px}
+.cj-lab{font-size:17px;color:var(--mut)}
+.cj-total{font-stretch:112%;font-weight:800;font-size:clamp(44px,6vw,68px);line-height:1.05;font-variant-numeric:tabular-nums}
+.cj-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:22px;max-width:760px}
+.cj-card{background:var(--bg);border:1px solid var(--line);border-top:5px solid var(--c);border-radius:12px;padding:18px 20px}
+.cj-card .nm{display:flex;align-items:center;gap:8px;font-stretch:125%;font-weight:700;font-size:19px}
+.cj-card .lv{font-stretch:112%;font-weight:800;font-size:clamp(28px,3.4vw,40px);line-height:1.15;margin-top:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.cj-card .ll{font-size:15px;color:var(--mut)}
+.cj-card dl{margin:14px 0 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;font-size:16px;font-variant-numeric:tabular-nums}
+.cj-card dt{color:var(--mut)}.cj-card dd{margin:0;text-align:right;white-space:nowrap}
+.in{color:var(--in)}
+.cj-todo{flex:1 1 340px;max-width:430px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:20px 22px}
+.cj-todo h3{font-size:21px;margin-bottom:4px}
+.td{display:flex;gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--grid)}
+.td .tx{flex:1;font-size:16px}.td .note{font-size:14px}
+.td .big{font-stretch:112%;font-weight:800;font-size:22px;font-variant-numeric:tabular-nums}
+.td input{width:9em;min-height:40px;margin-top:6px;text-align:right}
+.td .two{display:flex;gap:8px;flex-wrap:wrap}
+.cj-ok{display:flex;gap:10px;align-items:center;color:var(--mut);font-size:15px;margin:12px 0 0}
+.cj-ok svg{flex:none;color:var(--in)}
+.cj-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-bottom:16px}
+.cj-acc{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:24px}
+.acc{border-top:2px solid var(--ink);padding-top:12px}
+.acc .an{font-size:16px;color:var(--mut)}
+.acc .av{font-stretch:112%;font-weight:700;font-size:clamp(26px,2.6vw,32px);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sbar{display:flex;gap:2px;height:12px;margin:10px 0;border-radius:4px;overflow:hidden;background:var(--grid)}.sbar i{display:block;height:100%}
+.acc .al{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;font-size:15px;color:var(--mut);font-variant-numeric:tabular-nums}
+.cj-form{border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:24px;background:var(--soft)}
+.cj-form h3{margin-bottom:6px}.cj-form td input{text-align:right;min-height:42px}
+.cj-chart svg{display:block;width:100%;height:auto;max-width:1000px;overflow:visible}
+.cj-lists{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:32px 56px;align-items:start}
+.cj-h3{font-size:clamp(22px,2.4vw,26px)}
+.cj-t th,.cj-t td{font-size:15px;padding:11px 8px}.cj-t thead th{font-size:13px;border-bottom:2px solid var(--ink)}
+.cj-t tfoot td{border-top:2px solid var(--ink);border-bottom:0;font-weight:700;font-size:16px}
+.cj-t .qn{display:inline-flex;align-items:center;gap:9px}.cj-t .mu{color:var(--mut)}.cj-t .ac{text-align:right;white-space:nowrap}
+.pill{display:inline-block;font-size:13px;font-weight:600;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--mut);white-space:nowrap}
+.pill.warn{background:var(--warn);border-color:transparent;color:var(--ink)}.pill.late{background:var(--btint);border-color:transparent;color:var(--bink)}
+.cj-cierre{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 56px}
+.ci{border-top:2px solid var(--ink);padding-top:14px}
+.ci .nm{display:flex;align-items:center;gap:8px;font-stretch:125%;font-weight:700;font-size:19px}
+.ci .cv{font-stretch:112%;font-weight:800;font-size:clamp(30px,3.4vw,40px);line-height:1.2;font-variant-numeric:tabular-nums}
+.ci .sbar{height:16px;margin:12px 0 14px}
+.ci ul{list-style:none;margin:0;padding:0;display:grid;gap:8px;font-size:16px}.ci li{display:flex;align-items:center;gap:10px}.ci li .x{flex:1}
+.ed table{min-width:900px}.ed td{padding:6px 4px}.ed input,.ed select{min-height:40px;padding:6px 8px;font-size:15px}
+.cjset details{border-top:1px solid var(--line)}.cjset details:last-of-type{border-bottom:1px solid var(--line)}
+@media(max-width:860px){.cj-lists,.cj-cierre{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){
+ .tabs button{font-size:14px}
+ .cj-cards{gap:10px;margin-top:16px}.cj-card{padding:12px 10px}.cj-card .nm{font-size:16px}.cj-card .lv{font-size:clamp(19px,5.6vw,24px)}.cj-card dl{display:none}
+ .cj-todo{max-width:none;padding:16px}
+ .cj-t thead{display:none}.cj-t tr{display:grid;grid-template-columns:4.6em minmax(0,1fr) auto;column-gap:8px;padding:10px 0;border-bottom:1px solid var(--grid)}
+ .cj-t td{border:0;padding:2px 0}.cj-t td.d{grid-row:span 2;color:var(--mut);font-size:14px}.cj-t td.no{grid-column:2}.cj-t td.ac{grid-column:3}.cj-t td:empty{display:none}
+ .cj-t tfoot tr{display:flex;justify-content:space-between;border:0}.cj-t tfoot td{border:0}}
 </style>
 </head>
 <body>
@@ -155,14 +217,47 @@ details{margin-top:8px;max-width:100%;overflow:hidden}.scroll{max-width:100%}sum
   <div class="brandrow"><div class="brand">Finanzas de la familia</div><div class="me"><span id="hola"></span><button class="btn sm" id="salir">Salir</button></div></div>
   <div class="toprow">
     <div class="tabs" role="tablist" aria-label="Libretas" id="tabs">
-      <button role="tab" id="t-n" data-b="n" aria-selected="true" aria-controls="main">Casimiro</button>
+      <button role="tab" id="t-c" data-b="c" aria-selected="true" aria-controls="main">Caja</button>
+      <button role="tab" id="t-n" data-b="n" aria-selected="false" aria-controls="main" tabindex="-1">Casimiro</button>
       <button role="tab" id="t-f" data-b="f" aria-selected="false" aria-controls="main" tabindex="-1">Franche</button>
       <button role="tab" id="t-p" data-b="p" aria-selected="false" aria-controls="main" tabindex="-1">Patri</button>
       <button role="tab" id="t-i" data-b="i" aria-selected="false" aria-controls="main" tabindex="-1">Inversión</button>
     </div>
   </div>
 </div></header>
-<main id="main" role="tabpanel" aria-labelledby="t-n">
+<main id="main" role="tabpanel" aria-labelledby="t-c">
+<div id="cajav" hidden>
+<p class="cj-err" id="cjerr" role="alert" hidden></p>
+<section class="band entry"><div class="wrap cj-herow">
+  <div class="cj-main">
+    <h2 class="cj-h1" id="cjhoy">Hoy</h2>
+    <div class="cj-lab" id="cjhor">Plata libre</div>
+    <div class="cj-total" id="cjtotal">$ 0</div>
+    <div class="cj-cards" id="cjcards"></div>
+  </div>
+  <aside class="cj-todo" aria-labelledby="cjtodoh"><h3 id="cjtodoh">Para hacer hoy</h3><div id="cjtodo"></div></aside>
+</div></section>
+<section class="band"><div class="wrap">
+  <div class="cj-head"><h2>Dónde está la plata</h2><button class="btn" id="cjsaldobtn" type="button">Actualizar saldos</button></div>
+  <form class="cj-form" id="cjsaldos" hidden novalidate></form>
+  <div class="cj-acc" id="cjacc"></div>
+</div></section>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="cj-head"><h2 id="cjcharth">Cómo viene cada uno</h2><div class="legend" style="margin:0" id="cjleg"></div></div>
+  <div class="cj-chart" id="cjchart"></div>
+</div></section>
+<section class="band" style="padding-top:0"><div class="wrap cj-lists">
+  <div><div class="cj-head"><h2 class="cj-h3" id="cjsaleh">Lo que sale</h2><div class="chips" id="cjchips"></div></div><div class="scroll"><table class="cj-t" id="cjsale"></table></div></div>
+  <div><div class="cj-head"><h2 class="cj-h3" id="cjentrah" style="min-height:40px;display:flex;align-items:center">Lo que entra</h2></div><div class="scroll"><table class="cj-t" id="cjentra"></table></div></div>
+</div></section>
+<section class="band" style="padding-top:0" id="cjcierresec"><div class="wrap"><h2 id="cjcierreh" style="margin-bottom:18px">Cómo cerró el mes</h2><div class="cj-cierre" id="cjcierre"></div></div></section>
+<section class="band tools cjset"><div class="wrap">
+  <h2 style="margin-bottom:10px">Ajustes de la Caja</h2>
+  <details id="cjprogd"><summary id="cjprogs">Gastos e ingresos fijos</summary><div id="cjprog"></div></details>
+  <details id="cjctad"><summary>Cuentas</summary><div id="cjcta"></div></details>
+</div></section>
+</div>
+<div id="libv">
 <section class="band entry" id="entry"><div class="wrap">
   <div class="egrid">
     <div><button class="mic" id="mic" aria-label="Dictar" aria-disabled="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5"/></svg></button>
@@ -215,6 +310,7 @@ details{margin-top:8px;max-width:100%;overflow:hidden}.scroll{max-width:100%}sum
     <div><h3>Bajar todo</h3><p class="status">Un archivo CSV con todos los movimientos de las cuatro libretas, para abrir en Excel o Google Sheets.</p><div class="actions"><button class="btn" id="csv">Descargar CSV</button><span class="status" id="csvmsg" role="status"></span></div></div>
   </div>
 </div></section>
+</div>
 </main>
 </div>
 <div class="toast" id="toast" hidden role="status"><span id="toastt"></span><button id="toastb">Deshacer</button></div>
